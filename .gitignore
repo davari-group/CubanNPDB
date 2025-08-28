@@ -1,0 +1,10 @@
+# Non public or heavy source files in the raw_data directory
+raw_data/lanapdb_v3_raw_0225.xlsx
+raw_data/coconut_raw_0525.csv
+raw_data/lanapdb_id_0725.csv
+raw_data/coconut_id_0725.csv
+
+# Ignore unnecessary folders for reproducing the results
+__pycache__/
+preprocessed_data/
+processed_data/
