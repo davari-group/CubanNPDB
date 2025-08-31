@@ -118,6 +118,7 @@ def npclassifier_dataframe(
         
     return pd.DataFrame(results)
 
+### Parse list columns in dataframe when reading from CSV
 def parse_list_columns(df, cols=('pathway','superclass','class')):
     """
     Convert stringified lists in CSV back to Python lists
