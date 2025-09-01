@@ -8,3 +8,4 @@ raw_data/coconut_id_0725.csv
 __pycache__/
 preprocessed_data/
 processed_data/
+figures/
