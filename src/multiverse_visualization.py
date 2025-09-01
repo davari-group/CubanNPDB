@@ -299,7 +299,7 @@ def create_tsne_subplots(df: pd.DataFrame,
                         size=dot_size,
                         color=palette.get(label, "#000000"),
                         opacity=dot_alpha,
-                        line=dict(width=1, color="grey"),
+                        line=dict(width=1, color="#5e5c5c"),
                     ),
                     name=label,
                     showlegend=show_legend,   # legend entries only once
