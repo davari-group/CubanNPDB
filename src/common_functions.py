@@ -1,7 +1,7 @@
 """
 common_functions.py
 
-This module defines the functions used for common tasks across different scripts and notebooks.
+This module defines the functions used for common tasks across different scripts and notebooks into the project.
 
 Author: Juan F. Avellaneda-Tamayo
 PhD Student, IPB-Halle, UNAM.
