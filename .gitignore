@@ -5,6 +5,7 @@ raw_data/lanapdb_id_0725.csv
 raw_data/coconut_id_0725.csv
 notebooks/.chembl_ws_client__0.10.9
 notebooks/chembl_api_tutorial.ipynb
+notebooks/pubchem_pugrest_tutorial.ipynb
 
 # Ignore unnecessary folders for reproducing the results
 __pycache__/
