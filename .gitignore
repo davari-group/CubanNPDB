@@ -11,5 +11,6 @@ notebooks/pubchem_pug_rest_tutorial.ipynb
 __pycache__/
 preprocessed_data/
 processed_data/
-figures/
+results/
 references/
+ConMedNP/
