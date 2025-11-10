@@ -102,9 +102,9 @@ def plot_continuous_distribution(
     # axes aesthetics
     ax.spines['right'].set_visible(False); ax.spines['top'].set_visible(False)
     ax.spines['left'].set_linewidth(1.8);  ax.spines['bottom'].set_linewidth(1.8)
-    ax.tick_params(axis='both', which='major', pad=5, labelsize=14)
-    plt.xlabel(x, fontsize=16)
-    plt.ylabel("Probability density", fontsize=16)
+    ax.tick_params(axis='both', which='major', pad=5, labelsize=25)
+    plt.xlabel(x, fontsize=32)
+    plt.ylabel("Probability density", fontsize=32)
 
     # legend built from plotted lines in enforced order
     if show_legend:
@@ -219,9 +219,9 @@ def plot_discrete_table(
     # aesthetics
     ax.spines['right'].set_visible(False); ax.spines['top'].set_visible(False)
     ax.spines['left'].set_linewidth(1.8);  ax.spines['bottom'].set_linewidth(1.8)
-    ax.tick_params(axis='both', which='major', pad=5, labelsize=14)
-    plt.xlabel(xlabel if xlabel is not None else descriptor, fontsize=16, labelpad=10)
-    plt.ylabel(ylabel, fontsize=16, labelpad=10)
+    ax.tick_params(axis='both', which='major', pad=5, labelsize=25)
+    plt.xlabel(xlabel if xlabel is not None else descriptor, fontsize=32, labelpad=10)
+    plt.ylabel(ylabel, fontsize=32, labelpad=10)
     plt.xticks(rotation=rotate_xticks)
 
     # legend (order matches columns/draw_order)
@@ -230,7 +230,7 @@ def plot_discrete_table(
         plt.legend(
             handles, list(tab.columns),
             loc="upper center",
-            bbox_to_anchor=(0.445, -0.12),
+            bbox_to_anchor=(0.445, -0.18),
             ncol=min(4, len(tab.columns)),
             frameon=True,
             fontsize=legend_fontsize,
@@ -346,16 +346,51 @@ def make_image_grid(
     else:
         plt.close(fig)
 
-discrete_descriptors = [
-    'Hydrogen bond acceptors', 'Hidrogen bond donors', 'Heteroatoms', 'Ring structures',
-    'Alicyclic rings of carbon', 'Alicyclic rings with heteroatoms', 'Aromatic rings of carbon',
-    'Aromatic rings with heteroatoms', 'Aliphatic rings', 'Aromatic rings', 'Acidic atoms',
-    'Aromatic atoms', 'Basic atoms', 'Bromine atoms', 'Chlorine atoms', 'Fluorine atoms',
-    'Iodine atoms', 'Nitrogen atoms', 'Oxygen atoms', 'Chiral centers', 'Halogen atoms'
-    ]
+def compute_descriptor_stats(df, descriptors=DESCRIPTORS, group_col="database", db_order=DB_ORDER, decimals=3):
+    """
+    Returns a tidy DataFrame with:
+    - descriptor | database | count | mean | std | min | Q1 | median | Q3 | max
+    - descriptors: list of columns to summarize
+    - database rows ordered by db_order
+    - descriptors sorted alphabetically
+    """
+    # keep only descriptors that exist in df
+    cols = [c for c in descriptors if c in df.columns]
+    if not cols:
+        raise ValueError("None of the requested descriptor columns are present in the DataFrame.")
 
-continuous_descriptors = [
-    "Log P$_{O/W}$", 'Topological polar surface area (Å$^2$)',
-    'Molecular weight (g/mol)', 'Fraction of sp$^3$ carbon atoms', 'Rotatable bonds',
-    'Heavy atoms', 'Carbon atoms', 'Fraction of rotatable bonds',
-    ]
+    out_frames = []
+    for col in cols:
+        # coerce to numeric (ignore non-numeric), then group and aggregate
+        s = pd.to_numeric(df[col], errors="coerce")
+        g = (
+            pd.DataFrame({group_col: df[group_col], "_val": s})
+            .groupby(group_col)["_val"]
+            .agg(
+                count=lambda x: x.notna().sum(),
+                mean="mean",
+                std="std",
+                min="min",
+                Q1=lambda x: x.quantile(0.25),
+                median="median",
+                Q3=lambda x: x.quantile(0.75),
+                max="max",
+            )
+            .reset_index()
+        )
+        g.insert(0, "descriptor", col)
+        out_frames.append(g)
+
+    stats = pd.concat(out_frames, ignore_index=True)
+
+    # order databases and sort descriptors alphabetically
+    stats[group_col] = pd.Categorical(stats[group_col], categories=db_order, ordered=True)
+    stats = stats.sort_values(by=["descriptor", group_col]).reset_index(drop=True)
+
+    # round numeric columns
+    num_cols = ["count", "mean", "std", "min", "Q1", "median", "Q3", "max"]
+    for c in num_cols:
+        if c in stats.columns:
+            stats[c] = pd.to_numeric(stats[c], errors="coerce").round(decimals)
+
+    return stats
