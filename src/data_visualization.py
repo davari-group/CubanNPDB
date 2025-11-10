@@ -1,11 +1,15 @@
 import re
+import string
 import pandas as pd
 import numpy as np
 from pathlib import Path
+import matplotlib as mpl
 import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 import seaborn as sns
+from math import ceil
+from PIL import Image
 
 
 pd.set_option('display.max_columns', None)
@@ -248,10 +252,110 @@ def plot_discrete_table(
     plt.show()
     return ax
 
+def make_image_grid(
+    image_paths,
+    out_path,                    # used only if save=True
+    ncols=3,
+    labels="auto",                 # "auto", None, or list like ["a)", "b)", ...]
+    panel_label_pos=(-0.04, 0.92), # axes fraction
+    panel_label_kwargs=None,       # e.g. dict(fontsize=32, weight="bold")
+    figsize=None,                  # (W, H) in inches; if None -> auto from aspect
+    dpi=300,
+    hspace=0.03,
+    wspace=0.03,
+    facecolor="w",
+    interpolation="antialiased",   # "none" if you prefer no resampling
+    save=True,                     # <-- NEW
+    show=True                      # <-- NEW
+):
+    """
+    Join multiple images into a single grid figure.
+    - Input and (if save=True) output paths are resolved under OUTPUT_DIR unless absolute.
+    """
+    # Resolve inputs under OUTPUT_DIR (unless absolute)
+    image_paths = [Path(p) if Path(p).is_absolute() else (OUTPUT_DIR / p) for p in image_paths]
+
+    # Validate existence; keep position with None for missing
+    exists_mask = [p.exists() for p in image_paths]
+    if not any(exists_mask):
+        raise FileNotFoundError(
+            "None of the provided image paths exist under OUTPUT_DIR. "
+            f"Tried: {[str(p) for p in image_paths]}"
+        )
+
+    # Grid shape
+    n = len(image_paths)
+    nrows = ceil(n / ncols)
+
+    # Auto figsize from first existing image
+    if figsize is None:
+        first_idx = exists_mask.index(True)
+        with Image.open(image_paths[first_idx]) as im:
+            w, h = im.size
+        aspect = (h / w) if w else 1.0
+        cell_w = 6.0
+        cell_h = cell_w * aspect
+        figsize = (cell_w * ncols, cell_h * nrows)
+
+    # Panel labels
+    if labels == "auto":
+        letters = [f"{c})" for c in string.ascii_lowercase[:n]]
+    elif labels is None:
+        letters = [None] * n
+    else:
+        if len(labels) != n:
+            raise ValueError("Length of labels must match number of images.")
+        letters = list(labels)
+
+    if panel_label_kwargs is None:
+        panel_label_kwargs = dict(fontsize=36, weight="bold", color="black")
+
+    # Figure
+    fig, axes = plt.subplots(nrows, ncols, figsize=figsize, dpi=dpi, facecolor=facecolor)
+    axes = [axes] if isinstance(axes, mpl.axes.Axes) else list(axes.flat)
+
+    # Fill panels
+    for i, ax in enumerate(axes):
+        if i >= n:
+            ax.axis("off")
+            continue
+        p = image_paths[i]
+        if p.exists():
+            img = plt.imread(p)
+            ax.imshow(img, interpolation=interpolation)
+        else:
+            ax.text(0.5, 0.5, f"Not found:\n{p.name}", ha="center", va="center", fontsize=12)
+            ax.set_facecolor("#f0f0f0")
+        ax.axis("off")
+        if letters[i]:
+            ax.annotate(letters[i], xy=panel_label_pos, xycoords="axes fraction", **panel_label_kwargs)
+
+    plt.subplots_adjust(hspace=hspace, wspace=wspace)
+
+    # Save (optional)
+    if save:
+        out_path = Path(out_path)
+        out_path = out_path if out_path.is_absolute() else (OUTPUT_DIR / out_path)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        fig.savefig(out_path, bbox_inches="tight", pad_inches=0.02, dpi=dpi, facecolor=facecolor)
+        print(f"Saved grid to: {out_path}")
+
+    # Show (optional)
+    if show:
+        plt.show()
+    else:
+        plt.close(fig)
+
 discrete_descriptors = [
     'Hydrogen bond acceptors', 'Hidrogen bond donors', 'Heteroatoms', 'Ring structures',
     'Alicyclic rings of carbon', 'Alicyclic rings with heteroatoms', 'Aromatic rings of carbon',
     'Aromatic rings with heteroatoms', 'Aliphatic rings', 'Aromatic rings', 'Acidic atoms',
     'Aromatic atoms', 'Basic atoms', 'Bromine atoms', 'Chlorine atoms', 'Fluorine atoms',
     'Iodine atoms', 'Nitrogen atoms', 'Oxygen atoms', 'Chiral centers', 'Halogen atoms'
+    ]
+
+continuous_descriptors = [
+    "Log P$_{O/W}$", 'Topological polar surface area (Å$^2$)',
+    'Molecular weight (g/mol)', 'Fraction of sp$^3$ carbon atoms', 'Rotatable bonds',
+    'Heavy atoms', 'Carbon atoms', 'Fraction of rotatable bonds',
     ]
