@@ -11,25 +11,6 @@ import seaborn as sns
 from math import ceil
 from PIL import Image
 
-
-pd.set_option('display.max_columns', None)
-
-OUTPUT_DIR = Path("../results/figures/descriptors_analysis")
-OUTPUT_DIR.mkdir(parents = True, exist_ok = True)
-
-PALETTE_DB = {
-    "Cuban-NPDB": "#FED789FF",
-    "FDA-approved drugs": "#023743FF",
-    "LANaPDB": "#72874EFF",
-    "COCONUT": "#476F84FF"
-}
-
-LINESTYLES = ["-", "-", "-", "-"]
-
-CONTINUOUS_ORDER = ["COCONUT", "LANaPDB", "FDA-approved drugs", "Cuban-NPDB"]
-
-DISCRETE_ORDER = ["Cuban-NPDB", "FDA-approved drugs", "LANaPDB", "COCONUT"]
-
 # Build normalized crosstabs once, keep by name (easier to address later)
 def build_discrete_tables(df, group_col, cols, normalize=True):
     tables = {}
@@ -56,7 +37,7 @@ def plot_continuous_distribution(
     linestyles=None,
     draw_order=None   # controls bottom→top layering AND legend order
 ):
-    pal = PALETTE_DB if palette is None else palette
+    pal = palette
 
     # default draw order: prefer user arg, then CONTINUOUS_ORDER, else palette order
     if draw_order is None:
@@ -69,7 +50,7 @@ def plot_continuous_distribution(
     order += [c for c in present if c not in order and df.loc[df[group_col]==c, x].notna().any()]
 
     if linestyles is None:
-        linestyles = LINESTYLES
+        linestyles = ["-", "-", "-", "-"]
 
     # smart x-limits
     if xlim is None and np.issubdtype(df[x].dtype, np.number):
@@ -346,7 +327,7 @@ def make_image_grid(
     else:
         plt.close(fig)
 
-def compute_descriptor_stats(df, descriptors=DESCRIPTORS, group_col="database", db_order=DB_ORDER, decimals=3):
+def compute_descriptor_stats(df, descriptors, db_order, group_col="database", decimals=3):
     """
     Returns a tidy DataFrame with:
     - descriptor | database | count | mean | std | min | Q1 | median | Q3 | max
