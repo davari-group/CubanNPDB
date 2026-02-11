@@ -11,25 +11,6 @@ import seaborn as sns
 from math import ceil
 from PIL import Image
 
-
-pd.set_option('display.max_columns', None)
-
-OUTPUT_DIR = Path("../results/figures/descriptors_analysis")
-OUTPUT_DIR.mkdir(parents = True, exist_ok = True)
-
-PALETTE_DB = {
-    "Cuban-NPDB": "#FED789FF",
-    "FDA-approved drugs": "#023743FF",
-    "LANaPDB": "#72874EFF",
-    "COCONUT": "#476F84FF"
-}
-
-LINESTYLES = ["-", "-", "-", "-"]
-
-CONTINUOUS_ORDER = ["COCONUT", "LANaPDB", "FDA-approved drugs", "Cuban-NPDB"]
-
-DISCRETE_ORDER = ["Cuban-NPDB", "FDA-approved drugs", "LANaPDB", "COCONUT"]
-
 # Build normalized crosstabs once, keep by name (easier to address later)
 def build_discrete_tables(df, group_col, cols, normalize=True):
     tables = {}
@@ -56,7 +37,7 @@ def plot_continuous_distribution(
     linestyles=None,
     draw_order=None   # controls bottom→top layering AND legend order
 ):
-    pal = PALETTE_DB if palette is None else palette
+    pal = palette
 
     # default draw order: prefer user arg, then CONTINUOUS_ORDER, else palette order
     if draw_order is None:
@@ -69,7 +50,7 @@ def plot_continuous_distribution(
     order += [c for c in present if c not in order and df.loc[df[group_col]==c, x].notna().any()]
 
     if linestyles is None:
-        linestyles = LINESTYLES
+        linestyles = ["-", "-", "-", "-"]
 
     # smart x-limits
     if xlim is None and np.issubdtype(df[x].dtype, np.number):
@@ -254,32 +235,43 @@ def plot_discrete_table(
 
 def make_image_grid(
     image_paths,
-    out_path,                    # used only if save=True
+    out_path,                        # used only if save=True
     ncols=3,
-    labels="auto",                 # "auto", None, or list like ["a)", "b)", ...]
-    panel_label_pos=(-0.04, 0.92), # axes fraction
-    panel_label_kwargs=None,       # e.g. dict(fontsize=32, weight="bold")
-    figsize=None,                  # (W, H) in inches; if None -> auto from aspect
+    labels="auto",                   # "auto", None, or list like ["a)", "b)", ...]
+    panel_label_pos=(-0.04, 0.92),   # axes fraction
+    panel_label_kwargs=None,         # e.g. dict(fontsize=32, weight="bold")
+    figsize=None,                    # (W, H) in inches; if None -> auto from aspect
     dpi=300,
     hspace=0.03,
     wspace=0.03,
     facecolor="w",
-    interpolation="antialiased",   # "none" if you prefer no resampling
-    save=True,                     # <-- NEW
-    show=True                      # <-- NEW
+    interpolation="antialiased",     # "none" if you prefer no resampling
+    save=True,
+    show=True,
+    root_dir=None                    # <--- NEW: base directory for relative paths
 ):
     """
     Join multiple images into a single grid figure.
-    - Input and (if save=True) output paths are resolved under OUTPUT_DIR unless absolute.
+
+    Paths are resolved as:
+        - If a path is absolute -> used as-is.
+        - If a path is relative and root_dir is provided -> root_dir / path.
+        - If a path is relative and root_dir is None -> used as-is (relative to CWD).
     """
-    # Resolve inputs under OUTPUT_DIR (unless absolute)
-    image_paths = [Path(p) if Path(p).is_absolute() else (OUTPUT_DIR / p) for p in image_paths]
+    def _resolve(p):
+        p = Path(p)
+        if p.is_absolute() or root_dir is None:
+            return p
+        return Path(root_dir) / p
+
+    image_paths = [_resolve(p) for p in image_paths]
+    out_path = _resolve(out_path)
 
     # Validate existence; keep position with None for missing
     exists_mask = [p.exists() for p in image_paths]
     if not any(exists_mask):
         raise FileNotFoundError(
-            "None of the provided image paths exist under OUTPUT_DIR. "
+            "None of the provided image paths exist. "
             f"Tried: {[str(p) for p in image_paths]}"
         )
 
@@ -334,8 +326,6 @@ def make_image_grid(
 
     # Save (optional)
     if save:
-        out_path = Path(out_path)
-        out_path = out_path if out_path.is_absolute() else (OUTPUT_DIR / out_path)
         out_path.parent.mkdir(parents=True, exist_ok=True)
         fig.savefig(out_path, bbox_inches="tight", pad_inches=0.02, dpi=dpi, facecolor=facecolor)
         print(f"Saved grid to: {out_path}")
@@ -346,7 +336,9 @@ def make_image_grid(
     else:
         plt.close(fig)
 
-def compute_descriptor_stats(df, descriptors=DESCRIPTORS, group_col="database", db_order=DB_ORDER, decimals=3):
+    return fig, axes
+
+def compute_descriptor_stats(df, descriptors, db_order, group_col="database", decimals=3):
     """
     Returns a tidy DataFrame with:
     - descriptor | database | count | mean | std | min | Q1 | median | Q3 | max

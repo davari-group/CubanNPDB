@@ -3,6 +3,8 @@ import pandas as pd
 import plotly.express as px
 import molplotly
 import kaleido
+import re
+from pathlib import Path
 from plotly import io as pio
 from plotly.subplots import make_subplots
 import plotly.graph_objects as go
@@ -228,7 +230,9 @@ def create_tsne_subplots(df: pd.DataFrame,
                         dot_size: int = 8,
                         dot_alpha: float = 0.9,
                         margin_ratio: float = 0.02,
-                        legend_font_size: int = 24
+                        legend_font_size: int = 24,
+                        layer_order: List[str] = ("COCONUT", "LANaPDB", "Cuban-NPDB", "FDA"),
+                        root_path
                         ):
 
     if palette is None:
@@ -277,11 +281,17 @@ def create_tsne_subplots(df: pd.DataFrame,
 
     for panel_idx, highlight_categories in enumerate(subplot_highlights):
         row, col = panel_positions[panel_idx]
-
-        df_sub = df[df[category_col].isin(highlight_categories)]
+        
+        requested = [c for c in highlight_categories if c in df[category_col].unique()]
+        if not requested:
+            continue
+        
+        cats_to_plot = [c for c in layer_order if c in requested]
+        
+        df_sub = df[df[category_col].isin(cats_to_plot)]
 
         # Add a scatter trace per category (consistent color, legend once)
-        for label in highlight_categories:
+        for label in cats_to_plot:
             df_label = df_sub[df_sub[category_col] == label]
             if df_label.empty:
                 continue
@@ -362,7 +372,10 @@ def create_tsne_subplots(df: pd.DataFrame,
     )
 
     # Save + show
-    out_path = f"../figures/subplots_{name}.png"
+    root = Path(f"{root_path}/figures")
+    root.mkdir(parents = True, exist_ok = True)
+    safe_name = re.sub(r'\s+', '_', name.strip())
+    out_path = root / f"{safe_name}.png"
     pio.write_image(fig, out_path, format = "png", width = width, height = height, scale = 3)
     print(f"Saved: {out_path}")
 
