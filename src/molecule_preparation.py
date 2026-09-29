@@ -9,16 +9,28 @@ PhD Student, UNAM, IPB-Halle.
 """
 
 ### Library imports
+import sys
+import os
+import subprocess
+import shutil
+import platform
+from pathlib import Path
 import pandas as pd
 from joblib import Parallel, delayed
 from rdkit import Chem
 from rdkit.Chem import (
-    AllChem, Descriptors, MACCSkeys, MolStandardize, rdFingerprintGenerator, 
-    rdmolops, Recap, PandasTools, rdMolDescriptors, Lipinski
+    AllChem, Descriptors, QED, MACCSkeys, MolStandardize, rdFingerprintGenerator, 
+    rdmolops, Recap, PandasTools, rdMolDescriptors, Lipinski, RDConfig
     )
 from rdkit.Chem.Draw import IPythonConsole
 from rdkit.Chem.rdmolops import GetFormalCharge, RemoveStereochemistry
 from rdkit.Chem.Scaffolds import MurckoScaffold
+
+sys.path.append(os.path.join(RDConfig.RDContribDir, "NP_Score"))
+sys.path.append(os.path.join(RDConfig.RDContribDir, "SA_Score"))
+
+import npscorer
+import sascorer
 
 from molvs.charge import Reionizer, Uncharger
 from molvs.fragment import LargestFragmentChooser
@@ -26,17 +38,13 @@ from molvs.standardize import Standardizer
 from molvs.tautomer import TautomerCanonicalizer
 from molecular_rectifier import Rectifier
 
-import subprocess
-import shutil
-import platform
-from pathlib import Path
-
 ### Standardization and cleaning tools initialization
 STD = Standardizer()  # Standardized SMILES notation
 LFC = LargestFragmentChooser()  # Select largest fragment in case of salts
 UC = Uncharger()  # Neutralize molecule by adding/removing hydrogens
 RI = Reionizer()  # Ionize the strongest acid first
 TC = TautomerCanonicalizer()  # Generate canonical tautomer
+NP_MODEL = npscorer.readNPModel()
 
 ### Verify organic character
 def _verify_organic_and_elements(mol):
@@ -427,7 +435,7 @@ def count_acidic_atoms(mol):
     acidic_count = 0
 
     for pattern in ACIDIC_PATTERNS:
-        acidic_count += len(mol.GetSubstructMatch(pattern))
+        acidic_count += len(mol.GetSubstructMatches(pattern))
 
     return acidic_count
 
@@ -440,9 +448,22 @@ def count_basic_atoms(mol):
     basic_count = 0
 
     for pattern in BASIC_PATTERNS:
-        basic_count += len(mol.GetSubstructMatch(pattern))
+        basic_count += len(mol.GetSubstructMatches(pattern))
 
     return basic_count
+
+def natural_product_likeness(mol):
+    """
+    Calculate the RDKit natural product-likeness score.
+    """
+    return npscorer.scoreMol(mol, NP_MODEL)
+
+
+def synthetic_accessibility(mol):
+    """
+    Calculate the RDKit synthetic accessibility score.
+    """
+    return sascorer.calculateScore(mol)
 
 def count_rotatable_bonds(mol):
     """
@@ -490,7 +511,7 @@ def count_rotatable_bonds(mol):
 
     return rotatable_bonds
 
-def fraction_rotatable_bonds(mol, count_rotatable_bonds=None):
+def fraction_rotatable_bonds(mol, rotatable_bonds_count=None):
     """
     Calculate the fraction of rotatable bonds according to the
     MOE b_rotR definition:
@@ -498,8 +519,8 @@ def fraction_rotatable_bonds(mol, count_rotatable_bonds=None):
         rotatable bonds / heavy-heavy bonds
     """
 
-    if count_rotatable_bonds is None:
-        count_rotatable_bonds = count_rotatable_bonds(mol)
+    if rotatable_bonds_count is None:
+        rotatable_bonds_count = count_rotatable_bonds(mol)
 
     heavy_heavy_bonds = sum(
         1 for bond in mol.GetBonds()
@@ -512,7 +533,7 @@ def fraction_rotatable_bonds(mol, count_rotatable_bonds=None):
     if heavy_heavy_bonds == 0:
         return 0.0
 
-    return count_rotatable_bonds / heavy_heavy_bonds
+    return rotatable_bonds_count / heavy_heavy_bonds
 
 def count_chiral_centers(mol):
     """
@@ -527,6 +548,153 @@ def count_chiral_centers(mol):
     )
 
     return len(centers)
+
+# -------------------------------------------------------------------------
+# Ring-system identification
+# -------------------------------------------------------------------------
+
+# Preserve exocyclic double bonds attached to ring atoms.
+
+RING_SYSTEM_EXOCYCLIC_DOUBLE_BOND_SMARTS = (
+    "[#6R,#16R]=[OR0,SR0,CR0,NR0]"
+)
+
+RING_SYSTEM_EXOCYCLIC_PATTERN = Chem.MolFromSmarts(
+    RING_SYSTEM_EXOCYCLIC_DOUBLE_BOND_SMARTS
+)
+
+def get_ring_systems(mol):
+    """
+    Identify ring systems as RDKit molecular fragments.
+
+    Ring systems comprise ring bonds and protected exocyclic double bonds.
+    Non-ring single bonds are cleaved to separate ring systems.
+    Stereochemistry is preserved during fragmentation.
+    """
+    if mol.GetRingInfo().NumRings() == 0:
+        return []
+
+    ring_system_bonds = set()
+
+    for bond in mol.GetBonds():
+        if bond.IsInRing():
+            ring_system_bonds.add(bond.GetIdx())
+
+    for match in mol.GetSubstructMatches(
+        RING_SYSTEM_EXOCYCLIC_PATTERN
+    ):
+        atom1_idx, atom2_idx = match
+
+        bond = mol.GetBondBetweenAtoms(
+            atom1_idx,
+            atom2_idx
+        )
+
+        if bond is not None:
+            ring_system_bonds.add(bond.GetIdx())
+
+    bonds_to_cut = [
+        bond.GetIdx()
+        for bond in mol.GetBonds()
+        if (
+            not bond.IsInRing()
+            and bond.GetIdx() not in ring_system_bonds
+            and bond.GetBondType() == Chem.BondType.SINGLE
+        )
+    ]
+
+    if bonds_to_cut:
+        fragmented = Chem.FragmentOnBonds(
+            mol,
+            bonds_to_cut,
+            addDummies=True
+        )
+    else:
+        fragmented = Chem.Mol(mol)
+
+    fragments = Chem.GetMolFrags(
+        fragmented,
+        asMols=True,
+        sanitizeFrags=True
+    )
+
+    ring_systems = []
+
+    for fragment in fragments:
+
+        if not any(
+            atom.IsInRing()
+            for atom in fragment.GetAtoms()
+        ):
+            continue
+
+        for atom in fragment.GetAtoms():
+
+            if atom.GetAtomicNum() == 0:
+                atom.SetAtomicNum(1)
+
+        fragment = Chem.RemoveAllHs(fragment)
+
+        for bond in fragment.GetBonds():
+
+            if bond.GetBondType() != Chem.BondType.DOUBLE:
+                continue
+
+            begin_atom = bond.GetBeginAtom()
+            end_atom = bond.GetEndAtom()
+
+            if (
+                begin_atom.GetDegree() == 1
+                or end_atom.GetDegree() == 1
+            ):
+                bond.SetStereo(Chem.BondStereo.STEREONONE)
+
+        Chem.SanitizeMol(fragment)
+
+        ring_systems.append(fragment)
+
+    return ring_systems
+
+def ring_system_descriptors(mol):
+    """
+    Calculate ring-system descriptors from an RDKit molecule.
+    """
+    ring_systems = get_ring_systems(mol)
+
+    if not ring_systems:
+        return {
+            "Ring systems": 0,
+            "Ring system sizes": [],
+            "Largest ring system": 0,
+            "Ring system SMILES": []
+        }
+
+    ring_systems = sorted(
+        ring_systems,
+        key=lambda x: x.GetNumHeavyAtoms(),
+        reverse=True
+    )
+
+    sizes = [
+        system.GetNumHeavyAtoms()
+        for system in ring_systems
+    ]
+
+    smiles = [
+        Chem.MolToSmiles(
+            system,
+            canonical=True,
+            isomericSmiles=True
+        )
+        for system in ring_systems
+    ]
+
+    return {
+        "Ring systems": len(ring_systems),
+        "Ring system sizes": sizes,
+        "Largest ring system": max(sizes),
+        "Ring system SMILES": smiles
+    }
 
 def process_molecule_row(row, smiles_col = "deglycosylatedmoleculesmiles"):
     """
@@ -550,7 +718,7 @@ def process_molecule_row(row, smiles_col = "deglycosylatedmoleculesmiles"):
     """
     
     smiles = row[smiles_col]
-    result = row.to_dict() # Start with the original row data
+    result = row.to_dict()
     
     try:
         # SMILES parsing and initial sanitization
@@ -592,6 +760,13 @@ def process_molecule_row(row, smiles_col = "deglycosylatedmoleculesmiles"):
         # Molecular descriptor calculation
         rotatable_bonds = count_rotatable_bonds(mol)
         
+        ring_system_mol = Chem.Mol(mol)
+        Chem.RemoveStereochemistry(ring_system_mol)
+        ring_systems = ring_system_descriptors(ring_system_mol)
+        
+        np_likeness = natural_product_likeness(mol)
+        sa_score = synthetic_accessibility(mol)
+        
         descriptors = {
             # Hydrogen bonding
             "Hydrogen bond acceptors": Descriptors.NumHAcceptors(mol),
@@ -615,22 +790,29 @@ def process_molecule_row(row, smiles_col = "deglycosylatedmoleculesmiles"):
             "Bromine atoms": sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 35),
             "Iodine atoms": sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 53),
             "Halogen atoms": sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() in {9, 17, 35, 53}),
-
             "Heteroatoms": Descriptors.NumHeteroatoms(mol),
             "Acidic atoms": count_acidic_atoms(mol),
             "Basic atoms": count_basic_atoms(mol),
             "Chiral centers": count_chiral_centers(mol),
             "Aromatic atoms": sum(1 for atom in mol.GetAtoms() if atom.GetIsAromatic()),
             
-            # Cyclic substructure counts
+            # Ring descriptors
             "Ring structures": Descriptors.RingCount(mol),
             "Alicyclic carbon rings": Descriptors.NumAliphaticCarbocycles(mol),
             "Aliphatic heterocycles": Descriptors.NumAliphaticHeterocycles(mol),
             "Aromatic carbon rings": Descriptors.NumAromaticCarbocycles(mol),
             "Aromatic heterocycles": Descriptors.NumAromaticHeterocycles(mol),
             "Aliphatic rings": Descriptors.NumAliphaticRings(mol),
-            "Aromatic rings": Descriptors.NumAromaticRings(mol)
-        }
+            "Aromatic rings": Descriptors.NumAromaticRings(mol),
+            "Ring systems": ring_systems["Ring systems"],
+            "Ring system sizes": ring_systems["Ring system sizes"],
+            "Largest ring system": ring_systems["Largest ring system"],
+            
+            # Composed indexes
+            "Natural product likeness": np_likeness,
+            "Synthetic accessibility": sa_score,
+            "QED": QED.qed(mol),
+            }
         
         # Standardized SMILES, stereochemistry, and scaffold generation
         curated_smiles = Chem.MolToSmiles(mol, canonical = True)
@@ -639,7 +821,10 @@ def process_molecule_row(row, smiles_col = "deglycosylatedmoleculesmiles"):
         
         # Scaffold calculation
         scaffold_mol = MurckoScaffold.GetScaffoldForMol(mol = mol)
-        generic_scaffold = Chem.MolToSmiles(MurckoScaffold.MakeScaffoldGeneric(scaffold_mol), canonical = True)
+        generic_scaffold = Chem.MolToSmiles(
+            MurckoScaffold.MakeScaffoldGeneric(scaffold_mol),
+            canonical = True
+            )
         scaffold = Chem.MolToSmiles(scaffold_mol, canonical = True)
         
         # Update result dictionary with processed information
@@ -649,6 +834,7 @@ def process_molecule_row(row, smiles_col = "deglycosylatedmoleculesmiles"):
             "error": None,
             "scaffold": scaffold,
             "generic_scaffold": generic_scaffold,
+            "Ring system SMILES": ring_systems["Ring system SMILES"],
             **descriptors
         })
         
