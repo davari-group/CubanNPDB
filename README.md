@@ -1,2 +1,0 @@
-# CubanNpDb
-CubanNpDb
