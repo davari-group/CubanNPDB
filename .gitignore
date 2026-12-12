@@ -10,6 +10,7 @@
 /structures/
 /notebooks/chembl_api_tutorial.ipynb
 /notebooks/pubchem_pug_rest_tutorial.ipynb
+/CubanNPDB_notebooks_backup_20261212_013922
 .chembl_ws_client__*
 
 # 2. Deferred experimental bioactivity retrieval
