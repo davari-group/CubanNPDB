@@ -1,0 +1,131 @@
+# Cuban-NPDB | publication repository
+# Keep release data and maintained workflows; retain local files on disk.
+# Paths starting with / are relative to the repository root.
+
+# 1. Local experiments, obsolete workflows and literature copies
+/miscelaneous_code/
+/miscellaneous_code/
+/references/
+/ConMedNP/
+/structures/
+/notebooks/chembl_api_tutorial.ipynb
+/notebooks/pubchem_pug_rest_tutorial.ipynb
+.chembl_ws_client__*
+
+# 2. Deferred experimental bioactivity retrieval
+/notebooks/*_chembl_bioactivity_retrieval.ipynb
+/notebooks/*_pubchem_bioactivity_retrieval.ipynb
+/src/bioactivity_retrieval.py
+
+# Temporarily exclude the unfinished PPB3 workflow.
+# Remove these two rules once the analysis is finalized.
+/notebooks/*_ppb3_target_fishing.ipynb
+/src/target_fishing.py
+
+# 3. Raw inputs: deny by default, allow only Cuban-NPDB release inputs
+/raw_data/*
+!/raw_data/README.md
+!/raw_data/cubannpdb_raw_0625.csv
+# Botanical checklist and association source files are held locally
+# until redistribution rights are confirmed:
+# !/raw_data/plants_cuba.csv
+# !/raw_data/plantstonp_cuba.csv
+
+# 4. Intermediate files, SRU outputs and raw PPB3 predictions
+/preprocessed_data/*
+!/preprocessed_data/README.md
+
+# 5. Processed data: only selected Cuban-NPDB files
+/processed_data/*
+!/processed_data/README.md
+!/processed_data/cubannpdb_curated.csv
+!/processed_data/cubannpdb_processed.csv
+!/processed_data/cubannpdb_npclassifier.csv
+# No checkpoints, reference datasets, fingerprint matrices or caches.
+
+# 6. Generated results: local by default, release summaries separately
+/results/*
+!/results/README.md
+# Includes previous multiverse runs, intersection listings, plots,
+# per-molecule matrices and mixed-reference analysis outputs.
+# Add explicit exceptions only after size and redistribution review.
+
+# 7. Third-party binaries (document exact version and retrieval separately)
+/src/SugarRemovalUtility-jar-with-dependencies.jar
+*.jar
+
+# 8. Python, notebooks and local environments
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.pytype/
+.coverage
+htmlcov/
+*.egg-info/
+/build/
+/dist/
+.venv/
+venv/
+.conda/
+/env/
+/envs/
+.ipython/
+
+# 9. R and RStudio (keep renv.lock and project configuration)
+.Rhistory
+.RData
+.RDataTmp
+.Ruserdata
+.Rproj.user/
+renv/library/
+renv/staging/
+renv/cache/
+renv/sandbox/
+
+# 10. Editors, OS and temporary files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.swp
+*.swo
+*~
+~$*
+*.tmp
+*.temp
+*.bak
+*.log
+/cache/
+/tmp/
+/temp/
+/logs/
+/scratch/
+
+# 11. Credentials and private local configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+.netrc
+.pgpass
+credentials.json
+secrets.json
+config.local.*
+/secrets/
+/credentials/
+
+# 12. Local databases and repository audit reports
+/pgdata/
+/postgres_data/
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
+/CubanNPDB_repository_inventory*.txt
+/CubanNPDB_tracking_review*.txt
